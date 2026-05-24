@@ -1,0 +1,701 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>正多边形平铺系统</title>
+
+<style>
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    overflow:hidden;
+    background:
+        radial-gradient(circle at top,#1e293b,#020617);
+    font-family:Arial;
+    color:white;
+}
+
+#bg{
+    position:fixed;
+    inset:0;
+    z-index:0;
+}
+
+.wrap{
+    position:relative;
+    z-index:2;
+
+    width:1500px;
+    margin:20px auto;
+
+    padding:24px;
+
+    border-radius:24px;
+
+    backdrop-filter:blur(16px);
+
+    background:rgba(255,255,255,0.06);
+
+    border:1px solid rgba(255,255,255,0.1);
+
+    box-shadow:0 0 40px rgba(0,0,0,0.4);
+}
+
+h1{
+    text-align:center;
+    margin-bottom:24px;
+    font-size:40px;
+
+    background:linear-gradient(
+        90deg,
+        #60a5fa,
+        #a78bfa,
+        #f472b6
+    );
+
+    -webkit-background-clip:text;
+    -webkit-text-fill-color:transparent;
+}
+
+.layout{
+    display:flex;
+    gap:24px;
+}
+
+.left{
+    width:360px;
+}
+
+.right{
+    flex:1;
+}
+
+.card{
+    background:rgba(255,255,255,0.05);
+    border:1px solid rgba(255,255,255,0.08);
+    border-radius:20px;
+    padding:20px;
+}
+
+.label{
+    margin-top:12px;
+    margin-bottom:8px;
+    font-size:17px;
+}
+
+input{
+    width:100%;
+    padding:14px;
+    border:none;
+    outline:none;
+    border-radius:14px;
+    background:rgba(255,255,255,0.08);
+    color:white;
+    font-size:18px;
+}
+
+button{
+    width:100%;
+    margin-top:18px;
+    padding:16px;
+    border:none;
+    border-radius:14px;
+    font-size:18px;
+    cursor:pointer;
+
+    background:
+        linear-gradient(
+            90deg,
+            #3b82f6,
+            #8b5cf6
+        );
+
+    color:white;
+
+    transition:0.3s;
+}
+
+button:hover{
+    transform:translateY(-2px);
+    box-shadow:0 0 20px rgba(99,102,241,0.6);
+}
+
+#result{
+    margin-top:20px;
+    max-height:600px;
+    overflow:auto;
+}
+
+.scheme{
+    margin-top:10px;
+    padding:14px;
+    border-radius:14px;
+    cursor:pointer;
+
+    background:
+        rgba(255,255,255,0.08);
+
+    transition:0.25s;
+}
+
+.scheme:hover{
+    background:
+        rgba(255,255,255,0.14);
+
+    transform:
+        translateX(6px);
+}
+
+.tip{
+    margin-top:16px;
+    line-height:1.8;
+    color:#cbd5e1;
+}
+
+canvas{
+    width:100%;
+    height:860px;
+
+    border-radius:20px;
+
+    border:
+        1px solid rgba(255,255,255,0.08);
+
+    background:
+        radial-gradient(
+            circle at center,
+            #0f172a,
+            #020617
+        );
+}
+
+</style>
+</head>
+<body>
+
+<canvas id="bg"></canvas>
+
+<div class="wrap">
+
+<h1>正多边形平铺系统</h1>
+
+<div class="layout">
+
+<div class="left">
+
+<div class="card">
+
+<div class="label">
+已知的正多边形边数（空格分隔）
+</div>
+
+<input id="knownInput" value="3 4">
+
+<div class="tip">
+例如：<br>
+总种类数量：4<br>
+已知：3 4<br><br>
+
+系统会自动搜索所有可行平铺方案。
+</div>
+
+<button onclick="run()">
+开始搜索方案
+</button>
+
+<div id="result"></div>
+
+</div>
+
+</div>
+
+<div class="right">
+
+<canvas id="canvas" width="1050" height="860"></canvas>
+
+</div>
+
+</div>
+
+</div>
+
+<script>
+
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+
+const bg=document.getElementById("bg");
+const bgctx=bg.getContext("2d");
+
+bg.width=window.innerWidth;
+bg.height=window.innerHeight;
+
+/*
+    背景粒子
+*/
+
+let stars=[];
+
+for(let i=0;i<250;i++){
+
+    stars.push({
+
+        x:Math.random()*bg.width,
+        y:Math.random()*bg.height,
+
+        r:Math.random()*2,
+
+        v:0.2+Math.random()*0.6
+    });
+}
+
+function animateBG(){
+
+    bgctx.clearRect(0,0,bg.width,bg.height);
+
+    for(let s of stars){
+
+        s.y+=s.v;
+
+        if(s.y>bg.height){
+
+            s.y=0;
+            s.x=Math.random()*bg.width;
+        }
+
+        bgctx.beginPath();
+
+        bgctx.arc(
+            s.x,
+            s.y,
+            s.r,
+            0,
+            Math.PI*2
+        );
+
+        bgctx.fillStyle=
+            "rgba(255,255,255,0.8)";
+
+        bgctx.fill();
+    }
+
+    requestAnimationFrame(animateBG);
+}
+
+animateBG();
+
+function interior(n){
+    return (n-2)*180/n;
+}
+
+function eq360(v){
+    return Math.abs(v-360)<1e-6;
+}
+
+function canonical(arr){
+
+    let n=arr.length;
+
+    let best=null;
+
+    function rot(a,k){
+
+        let r=[];
+
+        for(let i=0;i<n;i++)
+            r.push(a[(i+k)%n]);
+
+        return r;
+    }
+
+    for(let k=0;k<n;k++){
+
+        let a=rot(arr,k).join(".");
+        let b=rot([...arr].reverse(),k).join(".");
+
+        if(best===null||a<best)
+            best=a;
+
+        if(b<best)
+            best=b;
+    }
+
+    return best;
+}
+
+/*
+    搜索未知多边形
+*/
+
+
+function search(known){
+
+    let ans=new Set();
+
+    const MIN_SIDE=3;
+    const MAX_SIDE=12;
+
+    /*
+        totalTypeCount:
+        正多边形“种类数量”
+        不是顶点周围总个数
+    */
+
+    function dfs(cur,sum){
+
+        if(sum>360.00001)
+            return;
+
+        /*
+            已达到360°
+        */
+
+        if(eq360(sum)){
+
+            let typeSet=new Set(cur);
+
+            /*
+                判断已知种类是否全部出现
+            */
+
+            for(let x of known){
+
+                if(!typeSet.has(x))
+                    return;
+            }
+
+            ans.add(
+                canonical(cur)
+            );
+
+            return;
+        }
+
+        /*
+            一个顶点周围最多6个
+        */
+
+        if(cur.length>=6)
+            return;
+
+        for(let n=MIN_SIDE;n<=MAX_SIDE;n++){
+
+            let next=sum+interior(n);
+
+            if(next>360.00001)
+                continue;
+
+            cur.push(n);
+
+            dfs(cur,next);
+
+            cur.pop();
+        }
+    }
+
+    dfs([],0);
+
+    return [...ans];
+}
+
+
+function buildPolygon(cx,cy,angle,n,side){
+
+    const inner=
+        (n-2)*Math.PI/n;
+
+    let pts=[];
+
+    pts.push({
+        x:cx,
+        y:cy
+    });
+
+    let dir=angle;
+
+    let cur={
+        x:cx+side*Math.cos(dir),
+        y:cy+side*Math.sin(dir)
+    };
+
+    pts.push(cur);
+
+    for(let i=0;i<n-2;i++){
+
+        dir+=Math.PI-inner;
+
+        cur={
+
+            x:cur.x+
+              side*Math.cos(dir),
+
+            y:cur.y+
+              side*Math.sin(dir)
+        };
+
+        pts.push(cur);
+    }
+
+    return pts;
+}
+
+function drawPolygon(pts,color){
+
+    ctx.save();
+
+    ctx.shadowColor=color;
+    ctx.shadowBlur=25;
+
+    ctx.beginPath();
+
+    ctx.moveTo(
+        pts[0].x,
+        pts[0].y
+    );
+
+    for(let i=1;i<pts.length;i++){
+
+        ctx.lineTo(
+            pts[i].x,
+            pts[i].y
+        );
+    }
+
+    ctx.closePath();
+
+    ctx.fillStyle=color;
+    ctx.globalAlpha=0.82;
+
+    ctx.fill();
+
+    ctx.globalAlpha=1;
+
+    ctx.strokeStyle="white";
+    ctx.lineWidth=2;
+
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+let animationId=null;
+let rotation=0;
+
+function preview(scheme){
+
+    if(animationId)
+        cancelAnimationFrame(animationId);
+
+    const arr=
+        scheme.split(".").map(Number);
+
+    const colors=[
+        "#38bdf8",
+        "#818cf8",
+        "#f472b6",
+        "#34d399",
+        "#facc15",
+        "#fb7185"
+    ];
+
+    function frame(){
+
+        ctx.clearRect(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+        const cx=canvas.width/2;
+        const cy=canvas.height/2;
+
+        const side=120;
+
+        let current=
+            -Math.PI/2+
+            rotation;
+
+        for(let i=0;i<arr.length;i++){
+
+            const n=arr[i];
+
+            const pts=buildPolygon(
+                cx,
+                cy,
+                current,
+                n,
+                side
+            );
+
+            drawPolygon(
+                pts,
+                colors[i%colors.length]
+            );
+
+            let mx=0,my=0;
+
+            for(let p of pts){
+
+                mx+=p.x;
+                my+=p.y;
+            }
+
+            mx/=pts.length;
+            my/=pts.length;
+
+            ctx.fillStyle="white";
+            ctx.font="22px Arial";
+
+            ctx.fillText(
+                n+"边形",
+                mx-30,
+                my
+            );
+
+            current+=
+                interior(n)*
+                Math.PI/180;
+        }
+
+        /*
+            中心点
+        */
+
+        let pulse=
+            10+
+            Math.sin(Date.now()*0.005)*4;
+
+        ctx.beginPath();
+
+        ctx.arc(
+            cx,
+            cy,
+            pulse,
+            0,
+            Math.PI*2
+        );
+
+        ctx.fillStyle="white";
+
+        ctx.shadowColor="#60a5fa";
+        ctx.shadowBlur=40;
+
+        ctx.fill();
+
+        ctx.shadowBlur=0;
+
+        ctx.font="32px Arial";
+
+        ctx.fillText(
+            "方案："+scheme,
+            30,
+            50
+        );
+
+        rotation+=0.002;
+
+        animationId=
+            requestAnimationFrame(frame);
+    }
+
+    frame();
+}
+
+function run(){
+    const text=
+        document
+        .getElementById("knownInput")
+        .value
+        .trim();
+
+    let known=[];
+
+    if(text.length){
+
+        known=
+            text
+            .split(/\s+/)
+            .map(Number);
+
+        for(let x of known){
+
+            if(isNaN(x)){
+
+                alert("错误：存在非法输入（不是数字）");
+                return;
+            }
+
+            if(x<3){
+
+                alert("错误：正多边形边数必须 ≥ 3");
+                return;
+            }
+
+            if(x>100){
+
+                alert("错误：边数过大");
+                return;
+            }
+        }
+    }
+
+    if(known.length===0){
+
+        alert("错误：至少输入一个已知正多边形");
+        return;
+    }
+
+    let schemes=
+        search(known);
+
+    let result=
+        document
+        .getElementById("result");
+
+    if(schemes.length===0){
+
+        result.innerHTML=
+            "<h3>未找到方案</h3>";
+
+        ctx.clearRect(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+        return;
+    }
+
+    let html=
+        "<h3>找到 "+
+        schemes.length+
+        " 个方案</h3>";
+
+    for(let s of schemes){
+
+        html+=`
+        <div class="scheme"
+             onclick="preview('${s}')">
+            ${s}
+        </div>
+        `;
+    }
+
+    result.innerHTML=html;
+
+    preview(schemes[0]);
+}
+
+run();
+
+</script>
+</body>
+</html>
